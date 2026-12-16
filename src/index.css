@@ -1,0 +1,102 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-sans: 'Public Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Enterprise read-only document typography */
+.leitora-prose h1 {
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.25;
+  margin-top: 1.5rem;
+  margin-bottom: 0.75rem;
+}
+.leitora-prose h2 {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 600;
+  line-height: 1.3;
+  margin-top: 1.4rem;
+  margin-bottom: 0.6rem;
+}
+.leitora-prose h3 {
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 600;
+  margin-top: 1.15rem;
+  margin-bottom: 0.45rem;
+}
+.leitora-prose p {
+  margin-bottom: 0.85rem;
+  line-height: 1.7;
+}
+.leitora-prose ul, .leitora-prose ol {
+  margin-bottom: 0.9rem;
+  padding-left: 1.5rem;
+}
+.leitora-prose ul {
+  list-style-type: disc;
+}
+.leitora-prose ol {
+  list-style-type: decimal;
+}
+.leitora-prose li {
+  margin-bottom: 0.35rem;
+  line-height: 1.65;
+}
+.leitora-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0;
+  font-size: 0.9rem;
+}
+.leitora-prose th, .leitora-prose td {
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+}
+.leitora-prose th {
+  font-weight: 600;
+  background: rgba(148, 163, 184, 0.12);
+}
+
+/* Subtle custom scrollbars for reader workspace */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.55);
+}

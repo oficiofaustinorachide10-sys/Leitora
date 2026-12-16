@@ -1,0 +1,6 @@
+{
+  "name": "LEITORA OFFICE",
+  "description": "Leitor universal de documentos offline para Windows e acesso portátil: PDF, Word, PowerPoint, Texto e Imagens em modo somente leitura.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
