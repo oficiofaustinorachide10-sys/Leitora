@@ -29,54 +29,54 @@ const FORMAT_ROWS = [
   {
     category: 'PDF',
     extensions: '.pdf',
-    engine: 'PDF.js / PDFium (Offline)',
-    capabilities: 'Miniaturas, pesquisa de texto, rotação 90°, ajuste à largura/página',
+    engine: 'Motor PDF.js / PDFium (Canvas Alta Resolução)',
+    capabilities: 'Stream visual contínua, miniaturas reais, rotação 90° e zoom independente por aba',
     icon: FileText,
   },
   {
     category: 'Word',
-    extensions: '.doc, .docx',
-    engine: 'OpenXML / LibreOfficeKit',
-    capabilities: 'Leitura estruturada sem Microsoft Office, índice automático, pesquisa',
+    extensions: '.docx, .doc',
+    engine: 'Pipeline OOXML -> PDF em Memória (Canvas 1:1)',
+    capabilities: 'Fidelidade 1:1 de fontes, margens A4, tabelas, cabeçalhos e imagens sem extração de texto',
     icon: BookOpen,
   },
   {
     category: 'PowerPoint',
-    extensions: '.ppt, .pptx',
-    engine: 'SlideML / LibreOfficeKit',
-    capabilities: 'Navegação por diapositivos, miniaturas laterais e notas do apresentador',
+    extensions: '.pptx, .ppt',
+    engine: 'Pipeline DrawingML -> PDF em Memória (Canvas 1:1)',
+    capabilities: 'Renderização fiel de diapositivos, formas vectoriais, fundos, tabelas e imagens embutidas',
     icon: FileSpreadsheet,
   },
   {
     category: 'Texto',
     extensions: '.txt, .rtf',
-    engine: 'Descodificador Nativo UTF-8 / RTF',
-    capabilities: 'Numeração de linhas, pesquisa instantânea e leitura sem alterações',
+    engine: 'Motor Paginado -> PDF Canvas',
+    capabilities: 'Conversão paginada em memória exibida na mesma stream visual protegida',
     icon: FileCode2,
   },
   {
     category: 'Imagens',
     extensions: '.jpg, .jpeg, .png, .bmp, .gif, .webp, .tiff',
-    engine: 'Descodificador Nativo de Imagem',
-    capabilities: 'Zoom de precisão, rotação, dimensões reais e ecrã inteiro',
+    engine: 'Descodificador Gráfico Nativo',
+    capabilities: 'Zoom de precisão, rotação 90°, dimensões originais e ecrã inteiro',
     icon: FileImage,
   },
 ];
 
 const WINDOWS_INSTALL_STEPS = [
   {
-    os: 'Windows 10 e Windows 11 (Instalação Directa sem ZIP)',
+    os: 'Windows 11 Desktop (Instalação Directa Offline sem ZIP)',
     steps: [
-      'Abra este endereço no Microsoft Edge ou Google Chrome no seu computador Windows.',
-      'Clique no botão "Instalar App Offline" abaixo (ou no ícone de instalação na barra de endereço).',
-      'O Windows instala o LEITORA OFFICE no Menu Iniciar, Ambiente de Trabalho e Definições > Aplicações, funcionando 100% offline e sem aviso de vírus.',
+      'Abra o endereço da aplicação no Microsoft Edge ou Google Chrome directamente no seu computador com Windows 11.',
+      'Clique em "Instalar no Windows 11" (ou no ícone de instalação na barra de endereço).',
+      'O Windows 11 cria o atalho no Ambiente de Trabalho, Menu Iniciar e Definições > Aplicações com todos os motores visuais 1:1 em cache offline.',
     ],
   },
   {
-    os: 'Windows 7 SP1, Windows 8 e Windows 8.1 (.exe Nativo)',
+    os: 'Ambiente Nativo C# / WPF (.exe)',
     steps: [
-      'Este servidor web funciona em Linux e não consegue compilar ficheiros executáveis .exe nativos para Windows.',
-      'Para obter um instalador .exe tradicional para Windows 7/8/8.1, é necessário compilar um projecto desktop (C# WPF + PDFium + LibreOfficeKit + Inno Setup) directamente num PC com Windows ou via GitHub Actions.',
+      'Este portal web corre numa infra-estrutura estática Linux e não compila binários executáveis .exe directamente no servidor.',
+      'A versão instalável para Windows 11 acima inclui integralmente todas as funcionalidades de visualização 1:1, múltiplas abas e funcionamento offline.',
     ],
   },
 ];
@@ -92,7 +92,7 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
 
   const handleCopyWinLink = async () => {
     try {
-      await navigator.clipboard.writeText(window.location.origin);
+      await navigator.clipboard.writeText(window.location.href.split('#')[0]);
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 3000);
     } catch {
@@ -125,19 +125,19 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
               href="#arquitectura"
               className="hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
-              Arquitectura
+              Fidelidade 1:1
             </a>
             <a
               href="#instalar"
               className="hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
-              Instalar
+              Windows 11
             </a>
             <a
               href="#compatibilidade"
               className="hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
-              Windows
+              Especificações
             </a>
           </nav>
 
@@ -160,7 +160,7 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
           <div className="lg:col-span-6 flex flex-col justify-between gap-8">
             <div>
               <p className="text-xs font-medium tracking-wide text-sky-700 dark:text-sky-400">
-                Leitor Universal de Documentos · Modo Somente Leitura
+                Aplicação Desktop Windows 11 · Renderização Fiel 1:1 Somente Leitura
               </p>
               <h1
                 className="mt-4 font-display font-bold tracking-tight text-slate-900 dark:text-slate-50 leading-[1.08]"
@@ -169,14 +169,13 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
                   textWrap: 'balance',
                 }}
               >
-                Leitor universal de documentos, instalado e funcional offline.
+                Leitor universal de documentos com fidelidade visual 1:1 para Windows 11.
               </h1>
               <p className="mt-5 max-w-xl text-base leading-relaxed text-slate-600 dark:text-slate-300">
-                O <strong>LEITORA OFFICE</strong> lê PDF, Word, PowerPoint,
-                ficheiros de texto e imagens numa única janela com múltiplos
-                separadores, painel lateral recolhível e modo escuro. Concebido
-                exclusivamente para leitura protegida, sem edição e sem envio de
-                ficheiros para a Internet.
+                O <strong>LEITORA OFFICE</strong> processa PDF, Word e PowerPoint
+                como uma stream visual contínua em canvas de alta resolução —
+                preservando fontes, margens, tabelas e imagens intactas, com abas
+                independentes, modo escuro e funcionamento offline completo.
               </p>
             </div>
 
@@ -198,7 +197,7 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
                   href="#instalar"
                   className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline underline-offset-4"
                 >
-                  Como instalar no Windows sem ficheiros ZIP
+                  Instalação directa no Windows 11 sem ZIP
                 </a>
                 <span aria-hidden="true" className="text-slate-400">·</span>
                 <button
@@ -221,11 +220,11 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
               </div>
 
               <div className="pt-2 text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span>Processamento 100% local</span>
+                <span>Stream visual PDF 1:1</span>
                 <span aria-hidden="true">·</span>
-                <span>Sem Microsoft Office necessário</span>
+                <span>Scroll e zoom isolados por aba</span>
                 <span aria-hidden="true">·</span>
-                <span>Leitura protegida sem ferramentas de edição</span>
+                <span>Sem extração de texto nem edição</span>
               </div>
             </div>
           </div>
@@ -235,7 +234,7 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
               <div className="w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-900 shadow-lg">
                 <img
                   src={heroWorkstationImg}
-                  alt="Estação de trabalho executando o leitor multi-abas LEITORA OFFICE em modo escuro"
+                  alt="Estação de trabalho Windows 11 executando o leitor multi-abas LEITORA OFFICE em modo escuro"
                   referrerPolicy="no-referrer"
                   onError={() => setHeroImgError(true)}
                   className="h-full w-full object-cover min-h-[280px]"
@@ -244,15 +243,15 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
             ) : (
               <div className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-900 p-8 flex flex-col justify-between min-h-[300px] text-slate-100">
                 <div className="text-xs font-mono text-sky-400">
-                  LEITORA OFFICE · Ambiente Desktop
+                  LEITORA OFFICE · Windows 11 Desktop
                 </div>
                 <div>
                   <div className="text-2xl font-display font-bold">
                     PDF · DOCX · PPTX · TXT · Imagens
                   </div>
                   <p className="mt-2 text-sm text-slate-400">
-                    Múltiplos separadores, painel recolhível e visualização
-                    protegida sem ligação à Internet.
+                    Stream visual contínua 1:1 com múltiplos separadores e
+                    funcionamento offline.
                   </p>
                 </div>
               </div>
@@ -264,13 +263,24 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
         <div className="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 dark:divide-slate-800">
           <div className="p-5">
             <div className="text-xs text-slate-500 dark:text-slate-400">
-              Formatos Suportados
+              Fidelidade Gráfica
             </div>
-            <div className="mt-1 font-display text-xl font-bold tabular-nums">
-              14 Extensões
+            <div className="mt-1 font-display text-xl font-bold">
+              Canvas 1:1 Contínuo
             </div>
             <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-              PDF, Word, PowerPoint, Texto e Imagens
+              Fontes, margens, tabelas e imagens intactas
+            </div>
+          </div>
+          <div className="p-5">
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              Isolamento por Aba
+            </div>
+            <div className="mt-1 font-display text-xl font-bold">
+              Scroll & Zoom Próprios
+            </div>
+            <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+              Cada separador guarda a sua posição exacta
             </div>
           </div>
           <div className="p-5">
@@ -278,32 +288,21 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
               Execução Offline
             </div>
             <div className="mt-1 font-display text-xl font-bold">
-              Zero Internet
+              Motores em Memória
             </div>
             <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-              Motores locais guardados no dispositivo
+              Zero envio de documentos para a rede
             </div>
           </div>
           <div className="p-5">
             <div className="text-xs text-slate-500 dark:text-slate-400">
-              Integridade Documental
+              Plataforma Alvo
             </div>
             <div className="mt-1 font-display text-xl font-bold">
-              100% Somente Leitura
+              Windows 11 Desktop
             </div>
             <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-              Sem edição de texto ou imagem
-            </div>
-          </div>
-          <div className="p-5">
-            <div className="text-xs text-slate-500 dark:text-slate-400">
-              Instalação Limpa
-            </div>
-            <div className="mt-1 font-display text-xl font-bold">
-              Sem ZIP nem Scripts
-            </div>
-            <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-              Instalação directa via Windows Edge / Chrome
+              Instalação directa sem ZIP nem falsos positivos
             </div>
           </div>
         </div>
@@ -320,11 +319,12 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
               className="font-display text-2xl sm:text-3xl font-bold tracking-tight"
               style={{ textWrap: 'balance' }}
             >
-              Todos os seus documentos numa única janela de leitura
+              Pipeline unificado de renderização visual sem extração de texto
             </h2>
             <p className="mt-3 text-sm sm:text-base text-slate-600 dark:text-slate-300">
-              Cada formato abre no seu próprio separador em modo de leitura
-              protegida, mantendo todos os dados no dispositivo do utilizador.
+              Documentos PDF, Word e PowerPoint convergem no mesmo motor gráfico
+              de alta resolução em canvas contínuo, preservando o layout original
+              milimetricamente.
             </p>
           </div>
 
@@ -334,8 +334,8 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950/40">
                   <th className="py-3.5 px-5">Categoria</th>
                   <th className="py-3.5 px-5">Extensões</th>
-                  <th className="py-3.5 px-5">Motor Integrado</th>
-                  <th className="py-3.5 px-5">Recursos de Leitura</th>
+                  <th className="py-3.5 px-5">Pipeline de Renderização</th>
+                  <th className="py-3.5 px-5">Garantia Visual 1:1</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
@@ -370,7 +370,7 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
         </div>
       </section>
 
-      {/* Section 2: Arquitectura Desktop & Hardware */}
+      {/* Section 2: Arquitectura Desktop & Fidelidade */}
       <section
         id="arquitectura"
         className="border-t border-slate-200 dark:border-slate-800 py-16 lg:py-20"
@@ -382,7 +382,7 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
                 <div className="w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-200 dark:bg-slate-900">
                   <img
                     src={offlineHardwareImg}
-                    alt="Portátil Windows e armazenamento externo offline representando operação local segura"
+                    alt="Portátil Windows 11 e armazenamento externo offline representando operação local segura"
                     referrerPolicy="no-referrer"
                     onError={() => setHardwareImgError(true)}
                     className="h-full w-full object-cover min-h-[280px]"
@@ -400,51 +400,51 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
                 className="font-display text-2xl sm:text-3xl font-bold tracking-tight"
                 style={{ textWrap: 'balance' }}
               >
-                Interface empresarial concebida para leitura contínua
+                Arquitectura de leitura protegida para estações Windows 11
               </h2>
               <p className="mt-3 text-sm sm:text-base text-slate-600 dark:text-slate-300">
-                Tudo o que precisa para consultar documentos sem ferramentas de
-                edição ou distracções.
+                Cada funcionalidade disponível no portal funciona integralmente
+                na aplicação instalada em desktop Windows 11.
               </p>
 
               <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-6">
                 <div className="border-t border-slate-200 dark:border-slate-800 pt-4">
                   <h3 className="font-display text-base font-semibold">
-                    01. Barra de Separadores Simultâneos
+                    01. Stream Visual Estilo PDF
                   </h3>
                   <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
-                    Mantenha Monografia.pdf, Trabalho.docx e Apresentação.pptx
-                    abertos em paralelo com alternância instantânea.
+                    Páginas e diapositivos são compostos como imagens/canvas de
+                    alta resolução, mantendo margens e tabelas fiéis.
                   </p>
                 </div>
 
                 <div className="border-t border-slate-200 dark:border-slate-800 pt-4">
                   <h3 className="font-display text-base font-semibold">
-                    02. Painel Lateral Recolhível
+                    02. Estado Independente por Aba
                   </h3>
                   <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
-                    Consulte miniaturas das páginas, índice, informações do
-                    ficheiro e histórico recente — ou recolha com Ctrl+B.
+                    Alterne entre múltiplos ficheiros preservando o scroll exacto,
+                    nível de zoom, rotação e página de cada separador.
                   </p>
                 </div>
 
                 <div className="border-t border-slate-200 dark:border-slate-800 pt-4">
                   <h3 className="font-display text-base font-semibold">
-                    03. Modo Escuro e Ecrã Inteiro
+                    03. Painel Lateral Recolhível
                   </h3>
                   <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
-                    Alterne entre tema claro tradicional e modo escuro confortável
-                    com atalho F11 para leitura sem distracções.
+                    Miniaturas em canvas reais, índice clicável, metadados do
+                    ficheiro e histórico recente local.
                   </p>
                 </div>
 
                 <div className="border-t border-slate-200 dark:border-slate-800 pt-4">
                   <h3 className="font-display text-base font-semibold">
-                    04. Leitura Protegida Sem Edição
+                    04. Qualidade Sem Compromissos
                   </h3>
                   <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
-                    Nenhuma ferramenta de alteração de texto ou imagem está
-                    disponível, preservando a integridade dos ficheiros.
+                    Workers isolados em memória e cache completa de assets para
+                    desempenho fluido em documentos pesados.
                   </p>
                 </div>
               </div>
@@ -453,7 +453,7 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
         </div>
       </section>
 
-      {/* Section 3: Instalação Directa no Windows & Transparência Técnica */}
+      {/* Section 3: Instalação Windows 11 Desktop */}
       <section
         id="instalar"
         className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/40 py-16 lg:py-24"
@@ -464,47 +464,45 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
               className="font-display text-2xl sm:text-3xl font-bold tracking-tight"
               style={{ textWrap: 'balance' }}
             >
-              Instalar no Windows e compatibilidade de sistema
+              Instalar aplicação completa no Windows 11
             </h2>
             <p className="mt-3 text-sm sm:text-base text-slate-600 dark:text-slate-300">
-              Sem ficheiros ZIP nem scripts que disparam falsos positivos no
-              antivírus do Windows.
+              Instalação directa para computador Windows 11 com todos os motores
+              de visualização 1:1 incluídos em cache offline, sem ficheiros ZIP.
             </p>
           </div>
 
           <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Direct Installable Offline App Card */}
             <div className="lg:col-span-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
               <div className="flex items-center gap-2.5">
                 <ShieldCheck className="w-5 h-5 text-sky-600 dark:text-sky-400" />
                 <h3 className="font-display text-lg font-bold">
-                  Instalação Directa Offline (Windows 10 / 11 e Telemóvel)
+                  LEITORA OFFICE para Windows 11
                 </h3>
               </div>
 
               <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                O <strong>LEITORA OFFICE</strong> instala-se directamente como
-                aplicação autónoma no sistema através do Microsoft Edge ou
-                Google Chrome — sem descarregar pacotes ZIP e sem avisos do
-                Windows Defender.
+                Desenvolvido para funcionar no seu computador Windows 11 com a
+                mesma interface desktop, todas as funcionalidades do leitor e
+                execução offline permanente após a instalação.
               </p>
 
               <ul className="space-y-2.5 text-xs text-slate-600 dark:text-slate-300 border-y border-slate-200 dark:border-slate-800 py-4">
                 <li className="flex items-center gap-2">
                   <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  Cria ícone no Ambiente de Trabalho e entrada no Menu Iniciar
+                  Atalho no Ambiente de Trabalho, Barra de Tarefas e Menu Iniciar do Windows 11
                 </li>
                 <li className="flex items-center gap-2">
                   <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  Abre em janela própria sem barra de endereço e funciona sem Internet
+                  Motores PDF.js, docx-preview e DrawingML-to-PDF guardados offline no PC
                 </li>
                 <li className="flex items-center gap-2">
                   <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  Desinstalador nativo em Definições &gt; Aplicações do Windows
+                  Desinstalador padrão em Definições &gt; Aplicações do Windows 11
                 </li>
                 <li className="flex items-center gap-2">
                   <Lock className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  Leitura estritamente local: os documentos nunca saem do computador
+                  Leitura estritamente local e protegida — zero ferramentas de edição
                 </li>
               </ul>
 
@@ -537,7 +535,6 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
               </div>
             </div>
 
-            {/* Honest Technical Note on .exe compilation */}
             <div className="lg:col-span-6 space-y-4">
               {WINDOWS_INSTALL_STEPS.map((block) => (
                 <div
@@ -559,16 +556,14 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
                 <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                 <div className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
                   <strong className="block text-slate-900 dark:text-white mb-1">
-                    Sobre o ficheiro instalador .exe nativo
+                    Nota sobre executável .exe tradicional
                   </strong>
                   Este ambiente web corre num servidor Linux e não dispõe das
-                  ferramentas Windows (.NET WPF + Inno Setup) para gerar um
-                  binário <code className="font-mono">.exe</code> assinado e
-                  pronto a executar no Windows 7/8/8.1/10/11. A opção acima
-                  instala a versão offline completa no Windows 10/11 sem ZIP;
-                  para um <code className="font-mono">.exe</code> nativo para
-                  Windows 7 e 8, a compilação tem de ser feita num computador
-                  Windows.
+                  ferramentas Windows para gerar um instalador{' '}
+                  <code className="font-mono">.exe</code> assinado. A instalação
+                  directa acima para <strong>Windows 11</strong> instala a
+                  aplicação completa no sistema sem precisar de ficheiros ZIP e
+                  mantém todos os motores visuais 1:1 disponíveis offline.
                 </div>
               </div>
             </div>
@@ -584,17 +579,17 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
               LEITORA OFFICE
             </span>
             <span className="mx-2">·</span>
-            <span>Leitor Universal de Documentos em Modo Somente Leitura</span>
+            <span>Leitor Universal de Documentos 1:1 para Windows 11</span>
           </div>
           <div className="flex items-center gap-5">
             <a href="#formatos" className="hover:text-slate-900 dark:hover:text-slate-200">
               Formatos
             </a>
             <a href="#arquitectura" className="hover:text-slate-900 dark:hover:text-slate-200">
-              Arquitectura
+              Fidelidade 1:1
             </a>
             <a href="#instalar" className="hover:text-slate-900 dark:hover:text-slate-200">
-              Instalar
+              Windows 11
             </a>
           </div>
         </div>

@@ -1,6 +1,10 @@
-import JSZip from 'jszip';
-import mammoth from 'mammoth';
-import { DocumentCategory, OutlineItem, ParsedDocument, PptSlideData } from '../types/reader';
+import { DocumentCategory, OutlineItem, ParsedDocument } from '../types/reader';
+import {
+  convertDocxToPdfBytes,
+  convertPptxToPdfBytes,
+  convertTextDocumentToPdfBytes,
+  tryIsolatedOfficeToPdfService,
+} from './officeToPdf';
 import { pdfjsLib } from './pdfConfig';
 
 export const SUPPORTED_EXTENSIONS = new Set([
@@ -37,29 +41,23 @@ function getCategory(ext: string): DocumentCategory {
   return 'image';
 }
 
-function stripRtfToText(rtf: string): string {
-  // Remove ignored RTF header groups
+function stripRtfToReadableParagraphs(rtf: string): string {
   let clean = rtf.replace(/\{\\(fonttbl|colortbl|stylesheet|info|pict|object)[\s\S]*?\}/gi, '');
-  // Convert paragraph and line breaks
   clean = clean.replace(/\\par\b|\\line\b/g, '\n');
-  clean = clean.replace(/\\tab\b/g, '\t');
-  // Decode hex escapes \'xx
-  clean = clean.replace(/\\'([0-9a-fA-F]{2})/g, (_, hex) => {
-    const code = parseInt(hex, 16);
-    return String.fromCharCode(code);
-  });
-  // Decode unicode escapes \uN?
+  clean = clean.replace(/\\tab\b/g, '    ');
+  clean = clean.replace(/\\'([0-9a-fA-F]{2})/g, (_, hex) =>
+    String.fromCharCode(parseInt(hex, 16))
+  );
   clean = clean.replace(/\\u(-?\d+)\??/g, (_, codeStr) => {
     const code = parseInt(codeStr, 10);
     return String.fromCharCode(code < 0 ? code + 65536 : code);
   });
-  // Remove remaining RTF control words and braces
   clean = clean.replace(/\\[a-zA-Z]+-?\d*\s?/g, '');
   clean = clean.replace(/[{}]/g, '');
   return clean.replace(/\n{3,}/g, '\n\n').trim();
 }
 
-function extractReadableBinaryText(buffer: ArrayBuffer): string {
+function extractLegacyBinaryRuns(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
   const chunks: string[] = [];
   let current = '';
@@ -69,27 +67,53 @@ function extractReadableBinaryText(buffer: ArrayBuffer): string {
     if ((b >= 32 && b <= 126) || b === 10 || b === 13 || b >= 192) {
       current += String.fromCharCode(b);
     } else {
-      if (current.trim().length >= 12) {
-        chunks.push(current.trim());
-      }
+      if (current.trim().length >= 12) chunks.push(current.trim());
       current = '';
     }
   }
-  if (current.trim().length >= 12) {
-    chunks.push(current.trim());
-  }
+  if (current.trim().length >= 12) chunks.push(current.trim());
 
   return chunks
     .filter((line) => /[a-zA-ZÀ-ÿ]{3,}/.test(line) && !line.startsWith('Root Entry'))
-    .slice(0, 250)
+    .slice(0, 220)
     .join('\n\n');
 }
 
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+async function extractPdfOutline(pdfBytes: ArrayBuffer): Promise<{
+  totalPages: number;
+  outline: OutlineItem[];
+}> {
+  const pdf = await pdfjsLib.getDocument({ data: pdfBytes.slice(0) }).promise;
+  const totalPages = pdf.numPages;
+  const outline: OutlineItem[] = [];
+
+  try {
+    const rawOutline = await pdf.getOutline();
+    if (rawOutline && rawOutline.length > 0) {
+      for (const item of rawOutline.slice(0, 50)) {
+        let pageNum = 1;
+        if (Array.isArray(item.dest) && item.dest[0]) {
+          try {
+            const idx = await pdf.getPageIndex(item.dest[0]);
+            pageNum = idx + 1;
+          } catch {
+            pageNum = 1;
+          }
+        }
+        outline.push({ title: item.title || 'Secção', page: pageNum, level: 1 });
+      }
+    }
+  } catch {
+    // PDF without bookmarks
+  }
+
+  if (outline.length === 0) {
+    for (let i = 1; i <= totalPages; i++) {
+      outline.push({ title: `Página ${i}`, page: i, level: 1 });
+    }
+  }
+
+  return { totalPages, outline };
 }
 
 export async function parseLocalFile(file: File): Promise<ParsedDocument> {
@@ -102,50 +126,10 @@ export async function parseLocalFile(file: File): Promise<ParsedDocument> {
   const formatLabel = ext.toUpperCase();
   const id = `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2, 7)}`;
 
+  // 1. Native PDF -> Direct PDF.js / PDFium high-DPI canvas stream
   if (category === 'pdf') {
     const buffer = await file.arrayBuffer();
-    const loadingTask = pdfjsLib.getDocument({ data: buffer.slice(0) });
-    const pdf = await loadingTask.promise;
-    const totalPages = pdf.numPages;
-
-    const pdfPageTexts: string[] = [];
-    for (let p = 1; p <= Math.min(totalPages, 120); p++) {
-      const page = await pdf.getPage(p);
-      const content = await page.getTextContent();
-      const text = content.items
-        .map((item) => ('str' in item ? item.str : ''))
-        .join(' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-      pdfPageTexts.push(text);
-    }
-
-    const outline: OutlineItem[] = [];
-    try {
-      const rawOutline = await pdf.getOutline();
-      if (rawOutline && rawOutline.length > 0) {
-        for (const item of rawOutline.slice(0, 40)) {
-          let pageNum = 1;
-          if (Array.isArray(item.dest) && item.dest[0]) {
-            try {
-              const idx = await pdf.getPageIndex(item.dest[0]);
-              pageNum = idx + 1;
-            } catch {
-              pageNum = 1;
-            }
-          }
-          outline.push({ title: item.title || 'Secção', page: pageNum, level: 1 });
-        }
-      }
-    } catch {
-      // PDF without outline bookmarks
-    }
-
-    if (outline.length === 0) {
-      for (let i = 1; i <= totalPages; i++) {
-        outline.push({ title: `Página ${i}`, page: i, level: 1 });
-      }
-    }
+    const { totalPages, outline } = await extractPdfOutline(buffer);
 
     return {
       id,
@@ -155,34 +139,36 @@ export async function parseLocalFile(file: File): Promise<ParsedDocument> {
       category,
       sizeBytes: file.size,
       lastModified: file.lastModified,
-      engineLabel: 'Motor PDF.js / PDFium Offline',
+      engineLabel: 'Motor PDF.js / PDFium (Canvas 1:1)',
       totalPages,
       outline,
       pdfBytes: buffer,
-      pdfPageTexts,
     };
   }
 
+  // 2. Word (.docx / .doc) -> Isolated Office-to-PDF or 1:1 OOXML-to-PDF visual canvas pipeline
   if (category === 'word') {
+    const remotePdf = await tryIsolatedOfficeToPdfService(file);
+    if (remotePdf) {
+      const { totalPages, outline } = await extractPdfOutline(remotePdf);
+      return {
+        id,
+        name: file.name,
+        extension: ext,
+        formatLabel,
+        category,
+        sizeBytes: file.size,
+        lastModified: file.lastModified,
+        engineLabel: 'Serviço LibreOffice -> PDF (Canvas 1:1)',
+        totalPages,
+        outline,
+        pdfBytes: remotePdf,
+      };
+    }
+
     const buffer = await file.arrayBuffer();
     if (ext === 'docx') {
-      const result = await mammoth.convertToHtml({ arrayBuffer: buffer });
-      const html = result.value || '<p>Documento sem conteúdo textual visível.</p>';
-      const docParser = new DOMParser();
-      const dom = docParser.parseFromString(html, 'text/html');
-      const outline: OutlineItem[] = [];
-      dom.querySelectorAll('h1, h2, h3').forEach((el) => {
-        const title = el.textContent?.trim();
-        if (title) {
-          outline.push({
-            title,
-            page: 1,
-            level: el.tagName === 'H1' ? 1 : el.tagName === 'H2' ? 2 : 3,
-          });
-        }
-      });
-      const plainText = dom.body.textContent?.replace(/\s+/g, ' ').trim() || '';
-
+      const converted = await convertDocxToPdfBytes(buffer, file.name);
       return {
         id,
         name: file.name,
@@ -191,25 +177,20 @@ export async function parseLocalFile(file: File): Promise<ParsedDocument> {
         category,
         sizeBytes: file.size,
         lastModified: file.lastModified,
-        engineLabel: 'Motor OpenXML (Leitura Local)',
-        totalPages: 1,
-        outline: outline.length > 0 ? outline : [{ title: file.name, page: 1, level: 1 }],
-        htmlContent: html,
-        plainText,
+        engineLabel: 'Pipeline Visual DOCX -> PDF (Canvas 1:1)',
+        totalPages: converted.totalPages,
+        outline: converted.outline,
+        pdfBytes: converted.pdfBytes,
       };
     }
 
-    // Legacy .doc binary fallback
-    const extracted = extractReadableBinaryText(buffer);
-    const htmlContent = `
-      <div class="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
-        <strong>Nota de motor legado (.doc):</strong> A versão Windows instalada utiliza o LibreOfficeKit nativo para renderização integral. Nesta pré-visualização portátil, o texto estruturado foi extraído localmente.
-      </div>
-      ${extracted
-        .split('\n\n')
-        .map((p) => `<p>${escapeHtml(p)}</p>`)
-        .join('')}
-    `;
+    // Legacy binary .doc fallback rendered as paginated PDF visual stream
+    const legacyContent = extractLegacyBinaryRuns(buffer);
+    const converted = await convertTextDocumentToPdfBytes(
+      legacyContent || 'Ficheiro binário .DOC legado sem blocos textuais legíveis offline.',
+      file.name,
+      'Formato legado .DOC: para fidelidade gráfica total, utilize um serviço LibreOffice isolado ou a aplicação Windows 11 com LibreOfficeKit.'
+    );
     return {
       id,
       name: file.name,
@@ -218,75 +199,36 @@ export async function parseLocalFile(file: File): Promise<ParsedDocument> {
       category,
       sizeBytes: file.size,
       lastModified: file.lastModified,
-      engineLabel: 'Extrator Binário .DOC Offline',
-      totalPages: 1,
-      outline: [{ title: file.name, page: 1, level: 1 }],
-      htmlContent,
-      plainText: extracted,
+      engineLabel: 'Motor Visual .DOC -> PDF (Stream Contínua)',
+      totalPages: converted.totalPages,
+      outline: converted.outline,
+      pdfBytes: converted.pdfBytes,
     };
   }
 
+  // 3. PowerPoint (.pptx / .ppt) -> Isolated Office-to-PDF or 1:1 DrawingML Canvas-to-PDF pipeline
   if (category === 'powerpoint') {
+    const remotePdf = await tryIsolatedOfficeToPdfService(file);
+    if (remotePdf) {
+      const { totalPages, outline } = await extractPdfOutline(remotePdf);
+      return {
+        id,
+        name: file.name,
+        extension: ext,
+        formatLabel,
+        category,
+        sizeBytes: file.size,
+        lastModified: file.lastModified,
+        engineLabel: 'Serviço LibreOffice -> PDF (Canvas 1:1)',
+        totalPages,
+        outline,
+        pdfBytes: remotePdf,
+      };
+    }
+
     const buffer = await file.arrayBuffer();
     if (ext === 'pptx') {
-      const zip = await JSZip.loadAsync(buffer);
-      const slidePaths = Object.keys(zip.files)
-        .filter((name) => /^ppt\/slides\/slide\d+\.xml$/i.test(name))
-        .sort((a, b) => {
-          const numA = parseInt(a.match(/\d+/)?.[0] || '0', 10);
-          const numB = parseInt(b.match(/\d+/)?.[0] || '0', 10);
-          return numA - numB;
-        });
-
-      const slides: PptSlideData[] = [];
-      const xmlParser = new DOMParser();
-
-      for (let i = 0; i < slidePaths.length; i++) {
-        const xmlText = await zip.files[slidePaths[i]].async('text');
-        const xmlDoc = xmlParser.parseFromString(xmlText, 'application/xml');
-        const pNodes = Array.from(xmlDoc.getElementsByTagName('a:p'));
-        const lines: string[] = [];
-
-        for (const pNode of pNodes) {
-          const tNodes = Array.from(pNode.getElementsByTagName('a:t'));
-          const line = tNodes.map((n) => n.textContent || '').join('').trim();
-          if (line) lines.push(line);
-        }
-
-        // Optional slide notes
-        const slideNum = slidePaths[i].match(/\d+/)?.[0];
-        let notesText = '';
-        if (slideNum) {
-          const notesFile = zip.files[`ppt/notesSlides/notesSlide${slideNum}.xml`];
-          if (notesFile) {
-            const notesXml = await notesFile.async('text');
-            const notesDoc = xmlParser.parseFromString(notesXml, 'application/xml');
-            notesText = Array.from(notesDoc.getElementsByTagName('a:t'))
-              .map((n) => n.textContent || '')
-              .join(' ')
-              .trim();
-          }
-        }
-
-        const title = lines[0] || `Diapositivo ${i + 1}`;
-        const paragraphs = lines.length > 1 ? lines.slice(1) : lines.length === 1 ? [] : ['(Diapositivo sem texto extraível)'];
-
-        slides.push({
-          index: i + 1,
-          title,
-          paragraphs,
-          notes: notesText || undefined,
-        });
-      }
-
-      if (slides.length === 0) {
-        slides.push({
-          index: 1,
-          title: file.name,
-          paragraphs: ['Não foram encontrados diapositivos neste ficheiro PPTX.'],
-        });
-      }
-
+      const converted = await convertPptxToPdfBytes(buffer, file.name);
       return {
         id,
         name: file.name,
@@ -295,28 +237,19 @@ export async function parseLocalFile(file: File): Promise<ParsedDocument> {
         category,
         sizeBytes: file.size,
         lastModified: file.lastModified,
-        engineLabel: 'Motor SlideML Offline',
-        totalPages: slides.length,
-        outline: slides.map((s) => ({
-          title: `${s.index}. ${s.title}`,
-          page: s.index,
-          level: 1,
-        })),
-        slides,
-        plainText: slides.map((s) => `${s.title} ${s.paragraphs.join(' ')}`).join(' '),
+        engineLabel: 'Pipeline Visual PPTX -> PDF (Canvas 1:1)',
+        totalPages: converted.totalPages,
+        outline: converted.outline,
+        pdfBytes: converted.pdfBytes,
       };
     }
 
-    // Legacy .ppt binary fallback
-    const extracted = extractReadableBinaryText(buffer);
-    const chunks = extracted.split('\n\n').filter(Boolean);
-    const slides: PptSlideData[] = [
-      {
-        index: 1,
-        title: `${file.name} (Modo Compatibilidade .PPT)`,
-        paragraphs: chunks.length > 0 ? chunks.slice(0, 12) : ['Ficheiro binário .PPT legado. No aplicativo Windows instalado, é renderizado integralmente via LibreOfficeKit.'],
-      },
-    ];
+    const legacyContent = extractLegacyBinaryRuns(buffer);
+    const converted = await convertTextDocumentToPdfBytes(
+      legacyContent || 'Ficheiro binário .PPT legado sem blocos legíveis offline.',
+      file.name,
+      'Formato legado .PPT: para fidelidade gráfica total, utilize um serviço LibreOffice isolado ou a aplicação Windows 11 com LibreOfficeKit.'
+    );
     return {
       id,
       name: file.name,
@@ -325,17 +258,18 @@ export async function parseLocalFile(file: File): Promise<ParsedDocument> {
       category,
       sizeBytes: file.size,
       lastModified: file.lastModified,
-      engineLabel: 'Extrator Binário .PPT Offline',
-      totalPages: slides.length,
-      outline: [{ title: slides[0].title, page: 1, level: 1 }],
-      slides,
-      plainText: extracted,
+      engineLabel: 'Motor Visual .PPT -> PDF (Stream Contínua)',
+      totalPages: converted.totalPages,
+      outline: converted.outline,
+      pdfBytes: converted.pdfBytes,
     };
   }
 
+  // 4. Text / RTF -> Rendered onto paginated PDF canvas pages
   if (category === 'text') {
-    const rawText = await file.text();
-    const content = ext === 'rtf' ? stripRtfToText(rawText) : rawText;
+    const raw = await file.text();
+    const content = ext === 'rtf' ? stripRtfToReadableParagraphs(raw) : raw;
+    const converted = await convertTextDocumentToPdfBytes(content, file.name);
     return {
       id,
       name: file.name,
@@ -344,14 +278,14 @@ export async function parseLocalFile(file: File): Promise<ParsedDocument> {
       category,
       sizeBytes: file.size,
       lastModified: file.lastModified,
-      engineLabel: ext === 'rtf' ? 'Descodificador RTF Offline' : 'Leitor de Texto UTF-8 Offline',
-      totalPages: 1,
-      outline: [{ title: file.name, page: 1, level: 1 }],
-      plainText: content,
+      engineLabel: 'Motor Paginado TXT/RTF -> PDF (Canvas)',
+      totalPages: converted.totalPages,
+      outline: converted.outline,
+      pdfBytes: converted.pdfBytes,
     };
   }
 
-  // Image viewer
+  // 5. High-resolution Image Viewer
   const imageUrl = URL.createObjectURL(file);
   const dimensions = await new Promise<{ width: number; height: number }>((resolve) => {
     const img = new Image();

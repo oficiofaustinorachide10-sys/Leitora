@@ -6,13 +6,6 @@ export interface OutlineItem {
   level: number;
 }
 
-export interface PptSlideData {
-  index: number;
-  title: string;
-  paragraphs: string[];
-  notes?: string;
-}
-
 export interface ParsedDocument {
   id: string;
   name: string;
@@ -25,12 +18,9 @@ export interface ParsedDocument {
   engineLabel: string;
   totalPages: number;
   outline: OutlineItem[];
-  // Format-specific payloads (all strictly read-only)
+  // Unified 1:1 visual PDF stream for PDF, DOCX, DOC, PPTX, PPT, TXT, RTF
   pdfBytes?: ArrayBuffer;
-  pdfPageTexts?: string[];
-  htmlContent?: string;
-  plainText?: string;
-  slides?: PptSlideData[];
+  // Direct high-resolution image payload for image formats
   imageUrl?: string;
   imageDimensions?: { width: number; height: number };
 }
@@ -49,6 +39,4 @@ export type ZoomMode = 'custom' | 'fit-width' | 'fit-page';
 export interface ReaderSettings {
   defaultZoomMode: ZoomMode;
   sidebarOpenByDefault: boolean;
-  showTextLineNumbers: boolean;
-  highContrastReadingPage: boolean;
 }

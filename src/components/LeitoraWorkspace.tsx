@@ -19,7 +19,6 @@ import {
   Moon,
   Plus,
   RotateCw,
-  Search,
   Settings,
   Sun,
   Upload,
@@ -43,6 +42,8 @@ interface TabViewState {
   zoom: number;
   zoomMode: ZoomMode;
   rotation: number;
+  scrollTop: number;
+  scrollLeft: number;
 }
 
 interface LeitoraWorkspaceProps {
@@ -52,126 +53,17 @@ interface LeitoraWorkspaceProps {
 }
 
 const RECENT_STORAGE_KEY = 'leitora_office_recent_v1';
-const SETTINGS_STORAGE_KEY = 'leitora_office_settings_v1';
+const SETTINGS_STORAGE_KEY = 'leitora_office_settings_v2';
 
 const DEFAULT_SETTINGS: ReaderSettings = {
   defaultZoomMode: 'fit-width',
   sidebarOpenByDefault: true,
-  showTextLineNumbers: true,
-  highContrastReadingPage: true,
 };
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-function highlightTextMatches(text: string, query: string): React.ReactNode {
-  const q = query.trim();
-  if (!q) return text;
-  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const regex = new RegExp(`(${escaped})`, 'gi');
-  const parts = text.split(regex);
-  return parts.map((part, idx) =>
-    part.toLowerCase() === q.toLowerCase() ? (
-      <mark
-        key={idx}
-        className="rounded-xs bg-amber-300/80 dark:bg-amber-400/35 text-slate-950 dark:text-amber-100 px-0.5"
-      >
-        {part}
-      </mark>
-    ) : (
-      <React.Fragment key={idx}>{part}</React.Fragment>
-    )
-  );
-}
-
-/**
- * Safely maps sanitized HTML DOM from mammoth (.docx) into React nodes
- * without ever using raw HTML injection.
- */
-function renderSafeHtmlNodes(
-  htmlString: string,
-  searchQuery: string
-): React.ReactNode {
-  const parser = new DOMParser();
-  const parsed = parser.parseFromString(htmlString, 'text/html');
-
-  const convertNode = (node: ChildNode, key: string): React.ReactNode => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      return highlightTextMatches(node.textContent || '', searchQuery);
-    }
-    if (node.nodeType !== Node.ELEMENT_NODE) return null;
-
-    const el = node as HTMLElement;
-    const tag = el.tagName.toLowerCase();
-    const children = Array.from(el.childNodes).map((child, idx) =>
-      convertNode(child, `${key}-${idx}`)
-    );
-
-    switch (tag) {
-      case 'h1':
-        return <h1 key={key}>{children}</h1>;
-      case 'h2':
-        return <h2 key={key}>{children}</h2>;
-      case 'h3':
-        return <h3 key={key}>{children}</h3>;
-      case 'h4':
-        return <h4 key={key}>{children}</h4>;
-      case 'p':
-        return <p key={key}>{children}</p>;
-      case 'strong':
-      case 'b':
-        return <strong key={key}>{children}</strong>;
-      case 'em':
-      case 'i':
-        return <em key={key}>{children}</em>;
-      case 'u':
-        return <u key={key}>{children}</u>;
-      case 'ul':
-        return <ul key={key}>{children}</ul>;
-      case 'ol':
-        return <ol key={key}>{children}</ol>;
-      case 'li':
-        return <li key={key}>{children}</li>;
-      case 'blockquote':
-        return (
-          <blockquote
-            key={key}
-            className="my-3 border-slate-300 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/50 rounded-md px-4 py-2 italic"
-          >
-            {children}
-          </blockquote>
-        );
-      case 'table':
-        return <table key={key}>{children}</table>;
-      case 'thead':
-        return <thead key={key}>{children}</thead>;
-      case 'tbody':
-        return <tbody key={key}>{children}</tbody>;
-      case 'tr':
-        return <tr key={key}>{children}</tr>;
-      case 'th':
-        return <th key={key}>{children}</th>;
-      case 'td':
-        return <td key={key}>{children}</td>;
-      case 'br':
-        return <br key={key} />;
-      case 'div':
-        return (
-          <div key={key} className={el.className || undefined}>
-            {children}
-          </div>
-        );
-      default:
-        return <span key={key}>{children}</span>;
-    }
-  };
-
-  return Array.from(parsed.body.childNodes).map((node, i) =>
-    convertNode(node, `root-${i}`)
-  );
 }
 
 export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
@@ -196,6 +88,12 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
     'sample-pdf-monografia'
   );
   const [tabStates, setTabStates] = useState<Record<string, TabViewState>>({});
+  const [scrollTrigger, setScrollTrigger] = useState<{
+    page: number;
+    nonce: number;
+  } | null>(null);
+  const [pageInput, setPageInput] = useState<string>('1');
+
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(
     settings.sidebarOpenByDefault
   );
@@ -220,8 +118,6 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
     }));
   });
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [activeMatchIdx, setActiveMatchIdx] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -231,7 +127,6 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const viewportContainerRef = useRef<HTMLDivElement | null>(null);
 
   const activeDoc = useMemo(
@@ -239,34 +134,103 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
     [documents, activeDocId]
   );
 
+  const makeDefaultTabState = useCallback(
+    (): TabViewState => ({
+      page: 1,
+      zoom: 1,
+      zoomMode: settings.defaultZoomMode,
+      rotation: 0,
+      scrollTop: 0,
+      scrollLeft: 0,
+    }),
+    [settings.defaultZoomMode]
+  );
+
   const activeViewState: TabViewState = useMemo(() => {
-    if (!activeDoc) {
-      return { page: 1, zoom: 1, zoomMode: settings.defaultZoomMode, rotation: 0 };
-    }
-    return (
-      tabStates[activeDoc.id] || {
-        page: 1,
-        zoom: 1,
-        zoomMode: settings.defaultZoomMode,
-        rotation: 0,
-      }
-    );
-  }, [activeDoc, tabStates, settings.defaultZoomMode]);
+    if (!activeDoc) return makeDefaultTabState();
+    return tabStates[activeDoc.id] || makeDefaultTabState();
+  }, [activeDoc, tabStates, makeDefaultTabState]);
+
+  useEffect(() => {
+    setPageInput(String(activeViewState.page));
+  }, [activeViewState.page, activeDoc?.id]);
+
+  const updateTabStateById = useCallback(
+    (docId: string, updater: (prev: TabViewState) => TabViewState) => {
+      setTabStates((prev) => {
+        const current = prev[docId] || makeDefaultTabState();
+        return { ...prev, [docId]: updater(current) };
+      });
+    },
+    [makeDefaultTabState]
+  );
 
   const updateActiveViewState = useCallback(
     (updater: (prev: TabViewState) => TabViewState) => {
       if (!activeDoc) return;
-      setTabStates((prev) => {
-        const current = prev[activeDoc.id] || {
-          page: 1,
-          zoom: 1,
-          zoomMode: settings.defaultZoomMode,
-          rotation: 0,
-        };
-        return { ...prev, [activeDoc.id]: updater(current) };
+      updateTabStateById(activeDoc.id, updater);
+    },
+    [activeDoc, updateTabStateById]
+  );
+
+  // Save current tab scroll before switching and restore target tab scroll after render
+  const switchToTab = useCallback(
+    (nextDocId: string) => {
+      if (activeDoc && viewportContainerRef.current) {
+        const currentScrollTop = viewportContainerRef.current.scrollTop;
+        const currentScrollLeft = viewportContainerRef.current.scrollLeft;
+        updateTabStateById(activeDoc.id, (s) => ({
+          ...s,
+          scrollTop: currentScrollTop,
+          scrollLeft: currentScrollLeft,
+        }));
+      }
+
+      setScrollTrigger(null);
+      setActiveDocId(nextDocId);
+
+      const targetState = tabStates[nextDocId];
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (viewportContainerRef.current) {
+            viewportContainerRef.current.scrollTop = targetState?.scrollTop ?? 0;
+            viewportContainerRef.current.scrollLeft = targetState?.scrollLeft ?? 0;
+          }
+        });
       });
     },
-    [activeDoc, settings.defaultZoomMode]
+    [activeDoc, tabStates, updateTabStateById]
+  );
+
+  // Persist active scroll position per tab
+  const handleViewportScroll = useCallback(() => {
+    if (!activeDoc || !viewportContainerRef.current) return;
+    const { scrollTop, scrollLeft } = viewportContainerRef.current;
+    updateTabStateById(activeDoc.id, (s) =>
+      s.scrollTop === scrollTop && s.scrollLeft === scrollLeft
+        ? s
+        : { ...s, scrollTop, scrollLeft }
+    );
+  }, [activeDoc, updateTabStateById]);
+
+  const handleVisiblePageChange = useCallback(
+    (page: number) => {
+      if (!activeDoc) return;
+      updateTabStateById(activeDoc.id, (s) =>
+        s.page === page ? s : { ...s, page }
+      );
+    },
+    [activeDoc, updateTabStateById]
+  );
+
+  const jumpToPage = useCallback(
+    (targetPage: number) => {
+      if (!activeDoc) return;
+      const safePage = Math.max(1, Math.min(activeDoc.totalPages, targetPage));
+      updateActiveViewState((s) => ({ ...s, page: safePage }));
+      setScrollTrigger({ page: safePage, nonce: Date.now() });
+    },
+    [activeDoc, updateActiveViewState]
   );
 
   useEffect(() => {
@@ -358,12 +322,29 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
       }
 
       if (opened.length > 0) {
+        if (activeDoc && viewportContainerRef.current) {
+          const { scrollTop, scrollLeft } = viewportContainerRef.current;
+          updateTabStateById(activeDoc.id, (s) => ({
+            ...s,
+            scrollTop,
+            scrollLeft,
+          }));
+        }
+
         setDocuments((prev) => [...prev, ...opened]);
-        setActiveDocId(opened[opened.length - 1].id);
-        setSearchQuery('');
+        const targetId = opened[opened.length - 1].id;
+        setActiveDocId(targetId);
+        setScrollTrigger(null);
+        requestAnimationFrame(() => {
+          if (viewportContainerRef.current) {
+            viewportContainerRef.current.scrollTop = 0;
+            viewportContainerRef.current.scrollLeft = 0;
+          }
+        });
+
         showNotice(
           opened.length === 1
-            ? `Aberto em modo somente leitura: ${opened[0].name}`
+            ? `Aberto com fidelidade visual 1:1: ${opened[0].name}`
             : `${opened.length} ficheiros abertos em novos separadores.`
         );
       }
@@ -375,7 +356,7 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
       }
       setLoadingFiles(false);
     },
-    [recordRecent, showNotice]
+    [activeDoc, recordRecent, showNotice, updateTabStateById]
   );
 
   const handleCloseTab = (docId: string, e?: React.MouseEvent) => {
@@ -393,6 +374,11 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
       }
       return next;
     });
+    setTabStates((prev) => {
+      const copy = { ...prev };
+      delete copy[docId];
+      return copy;
+    });
   };
 
   const toggleFullscreen = async () => {
@@ -405,70 +391,6 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
     } catch {
       showNotice('Ecrã inteiro não disponível neste navegador.');
     }
-  };
-
-  // Search matching across active document
-  const searchMatches = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q || !activeDoc) return [];
-    const results: { page: number; snippet: string }[] = [];
-
-    if (activeDoc.category === 'pdf' && activeDoc.pdfPageTexts) {
-      activeDoc.pdfPageTexts.forEach((text, idx) => {
-        const lower = text.toLowerCase();
-        let pos = lower.indexOf(q);
-        while (pos !== -1) {
-          const start = Math.max(0, pos - 24);
-          const end = Math.min(text.length, pos + q.length + 36);
-          results.push({
-            page: idx + 1,
-            snippet: text.slice(start, end),
-          });
-          pos = lower.indexOf(q, pos + q.length);
-        }
-      });
-    } else if (activeDoc.category === 'powerpoint' && activeDoc.slides) {
-      activeDoc.slides.forEach((slide) => {
-        const combined = `${slide.title} ${slide.paragraphs.join(' ')}`;
-        const lower = combined.toLowerCase();
-        let pos = lower.indexOf(q);
-        while (pos !== -1) {
-          results.push({
-            page: slide.index,
-            snippet: combined.slice(Math.max(0, pos - 20), pos + q.length + 30),
-          });
-          pos = lower.indexOf(q, pos + q.length);
-        }
-      });
-    } else if (activeDoc.plainText) {
-      const lower = activeDoc.plainText.toLowerCase();
-      let pos = lower.indexOf(q);
-      while (pos !== -1) {
-        results.push({
-          page: 1,
-          snippet: activeDoc.plainText.slice(Math.max(0, pos - 20), pos + q.length + 30),
-        });
-        pos = lower.indexOf(q, pos + q.length);
-      }
-    }
-
-    return results;
-  }, [searchQuery, activeDoc]);
-
-  useEffect(() => {
-    setActiveMatchIdx(0);
-    if (searchMatches.length > 0 && activeDoc) {
-      updateActiveViewState((s) => ({ ...s, page: searchMatches[0].page }));
-    }
-  }, [searchQuery, activeDoc?.id]);
-
-  const jumpToMatch = (direction: 1 | -1) => {
-    if (searchMatches.length === 0) return;
-    const nextIdx =
-      (activeMatchIdx + direction + searchMatches.length) % searchMatches.length;
-    setActiveMatchIdx(nextIdx);
-    const targetPage = searchMatches[nextIdx].page;
-    updateActiveViewState((s) => ({ ...s, page: targetPage }));
   };
 
   // Keyboard shortcuts
@@ -484,32 +406,23 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
         e.preventDefault();
         setSidebarOpen((v) => !v);
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
-        e.preventDefault();
-        searchInputRef.current?.focus();
       } else if (e.key === 'F11') {
         e.preventDefault();
         toggleFullscreen();
       } else if (!isInput && activeDoc) {
         if (e.key === 'ArrowRight' || e.key === 'PageDown') {
           e.preventDefault();
-          updateActiveViewState((s) => ({
-            ...s,
-            page: Math.min(activeDoc.totalPages, s.page + 1),
-          }));
+          jumpToPage(activeViewState.page + 1);
         } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
           e.preventDefault();
-          updateActiveViewState((s) => ({
-            ...s,
-            page: Math.max(1, s.page - 1),
-          }));
+          jumpToPage(activeViewState.page - 1);
         }
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeDoc, updateActiveViewState]);
+  }, [activeDoc, activeViewState.page, jumpToPage]);
 
   const getCategoryIcon = (category: ParsedDocument['category']) => {
     switch (category) {
@@ -537,7 +450,7 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
             Nenhum documento aberto
           </h2>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-            Arraste e largue ficheiros PDF, Word, PowerPoint, Texto ou Imagens nesta área, ou utilize os botões no cabeçalho.
+            Arraste e largue ficheiros PDF, Word, PowerPoint, Texto ou Imagens nesta área para visualização fiel 1:1.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <button
@@ -563,124 +476,20 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
       );
     }
 
-    if (activeDoc.category === 'pdf' && activeDoc.pdfBytes) {
+    if (activeDoc.pdfBytes) {
       return (
         <PdfViewport
+          docId={activeDoc.id}
           pdfBytes={activeDoc.pdfBytes}
-          currentPage={activeViewState.page}
           zoom={activeViewState.zoom}
           zoomMode={activeViewState.zoomMode}
           rotation={activeViewState.rotation}
           containerWidth={viewportDims.width}
           containerHeight={viewportDims.height}
+          scrollTrigger={scrollTrigger}
+          scrollRootRef={viewportContainerRef}
+          onVisiblePageChange={handleVisiblePageChange}
         />
-      );
-    }
-
-    if (activeDoc.category === 'word' && activeDoc.htmlContent) {
-      const pageWidth =
-        activeViewState.zoomMode === 'fit-width'
-          ? '100%'
-          : `${Math.round(780 * activeViewState.zoom)}px`;
-      return (
-        <article
-          style={{
-            width: pageWidth,
-            maxWidth: activeViewState.zoomMode === 'fit-width' ? '920px' : 'none',
-            transform: `rotate(${activeViewState.rotation}deg)`,
-          }}
-          className={`leitora-prose mx-auto rounded-md border p-8 sm:p-12 shadow-lg transition-transform ${
-            settings.highContrastReadingPage && theme === 'dark'
-              ? 'border-slate-800 bg-slate-900 text-slate-100'
-              : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100'
-          }`}
-        >
-          {renderSafeHtmlNodes(activeDoc.htmlContent, searchQuery)}
-        </article>
-      );
-    }
-
-    if (activeDoc.category === 'powerpoint' && activeDoc.slides) {
-      const slide =
-        activeDoc.slides[Math.max(0, activeViewState.page - 1)] ||
-        activeDoc.slides[0];
-      const slideWidth =
-        activeViewState.zoomMode === 'fit-width'
-          ? 'min(960px, 100%)'
-          : `${Math.round(840 * activeViewState.zoom)}px`;
-
-      return (
-        <div
-          style={{
-            width: slideWidth,
-            transform: `rotate(${activeViewState.rotation}deg)`,
-          }}
-          className="mx-auto space-y-4 transition-transform"
-        >
-          <div className="aspect-video w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 sm:p-12 shadow-xl flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between text-xs font-mono text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800 pb-3 mb-6">
-                <span>{activeDoc.name}</span>
-                <span className="tabular-nums">
-                  Diapositivo {slide.index} de {activeDoc.slides.length}
-                </span>
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-50 leading-tight mb-6">
-                {highlightTextMatches(slide.title, searchQuery)}
-              </h2>
-              <ul className="space-y-3.5 text-base sm:text-lg text-slate-700 dark:text-slate-200 list-disc pl-6">
-                {slide.paragraphs.map((para, idx) => (
-                  <li key={idx} className="leading-relaxed">
-                    {highlightTextMatches(para, searchQuery)}
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-400">
-              <span>LEITORA OFFICE · Apresentação Somente Leitura</span>
-              <span className="tabular-nums">Slide {slide.index}</span>
-            </div>
-          </div>
-
-          {slide.notes && (
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-5 py-4 text-sm text-slate-600 dark:text-slate-300">
-              <span className="font-semibold text-slate-900 dark:text-slate-100">
-                Notas do diapositivo:{' '}
-              </span>
-              {highlightTextMatches(slide.notes, searchQuery)}
-            </div>
-          )}
-        </div>
-      );
-    }
-
-    if (activeDoc.category === 'text') {
-      const lines = (activeDoc.plainText || '').split(/\r?\n/);
-      return (
-        <div
-          style={{
-            width:
-              activeViewState.zoomMode === 'fit-width'
-                ? 'min(920px, 100%)'
-                : `${Math.round(780 * activeViewState.zoom)}px`,
-            fontSize: `${Math.round(14 * activeViewState.zoom)}px`,
-            transform: `rotate(${activeViewState.rotation}deg)`,
-          }}
-          className="mx-auto rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 shadow-lg font-mono text-slate-800 dark:text-slate-200"
-        >
-          {lines.map((line, i) => (
-            <div key={i} className="flex gap-4 leading-relaxed hover:bg-slate-50 dark:hover:bg-slate-800/40 px-1 rounded-xs">
-              {settings.showTextLineNumbers && (
-                <span className="w-10 shrink-0 select-none text-right text-xs text-slate-400 dark:text-slate-600 tabular-nums pt-0.5">
-                  {i + 1}
-                </span>
-              )}
-              <span className="whitespace-pre-wrap break-words flex-1">
-                {line ? highlightTextMatches(line, searchQuery) : '\u00A0'}
-              </span>
-            </div>
-          ))}
-        </div>
       );
     }
 
@@ -716,7 +525,7 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
 
   return (
     <div
-      className="flex h-screen w-full flex-col overflow-hidden bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 select-text"
+      className="flex h-screen w-full flex-col overflow-hidden bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 select-none"
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragging(true);
@@ -757,14 +566,14 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
         }}
       />
 
-      {/* A. Cabeçalho Corporativo do Aplicativo */}
+      {/* A. Cabeçalho Corporativo */}
       <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 sm:px-4">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <button
             type="button"
             onClick={onBackToPortal}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
-            title="Voltar ao Portal de Download"
+            title="Voltar ao Portal Windows 11"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Portal</span>
@@ -845,24 +654,21 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
         </div>
       </header>
 
-      {/* B. Barra de Separadores (Tabs) */}
+      {/* B. Barra de Separadores (Tabs com estado isolado) */}
       <div className="flex h-10 shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 px-2">
         {documents.map((doc) => {
           const isActive = doc.id === activeDoc?.id;
           return (
             <div
               key={doc.id}
-              onClick={() => {
-                setActiveDocId(doc.id);
-                setSearchQuery('');
-              }}
+              onClick={() => switchToTab(doc.id)}
               role="tab"
               aria-selected={isActive}
               tabIndex={0}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  setActiveDocId(doc.id);
+                  switchToTab(doc.id);
                 }
               }}
               className={`group flex h-8 max-w-[230px] shrink-0 items-center gap-2 rounded-md border px-2.5 text-xs transition-colors cursor-pointer ${
@@ -898,7 +704,7 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
         </button>
       </div>
 
-      {/* Barra de Ferramentas de Leitura (Somente Leitura) */}
+      {/* Barra de Ferramentas de Visualização Fiel 1:1 */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-1.5 shrink-0">
         <div className="flex items-center gap-1.5">
           <button
@@ -921,29 +727,39 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
               <button
                 type="button"
                 disabled={activeViewState.page <= 1}
-                onClick={() =>
-                  updateActiveViewState((s) => ({
-                    ...s,
-                    page: Math.max(1, s.page - 1),
-                  }))
-                }
+                onClick={() => jumpToPage(activeViewState.page - 1)}
                 className="rounded-md p-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
                 title="Página Anterior"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <span className="text-xs font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap px-1">
-                {activeViewState.page} / {activeDoc.totalPages}
-              </span>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const n = parseInt(pageInput, 10);
+                  if (!Number.isNaN(n)) jumpToPage(n);
+                }}
+                className="flex items-center gap-1 text-xs font-mono tabular-nums text-slate-700 dark:text-slate-300"
+              >
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={pageInput}
+                  onChange={(e) => setPageInput(e.target.value)}
+                  onBlur={() => {
+                    const n = parseInt(pageInput, 10);
+                    if (!Number.isNaN(n)) jumpToPage(n);
+                    else setPageInput(String(activeViewState.page));
+                  }}
+                  aria-label="Página actual"
+                  className="w-10 rounded-xs border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-1 py-0.5 text-center text-xs focus:outline-none focus:border-sky-600"
+                />
+                <span className="text-slate-400">/ {activeDoc.totalPages}</span>
+              </form>
               <button
                 type="button"
                 disabled={activeViewState.page >= activeDoc.totalPages}
-                onClick={() =>
-                  updateActiveViewState((s) => ({
-                    ...s,
-                    page: Math.min(activeDoc.totalPages, s.page + 1),
-                  }))
-                }
+                onClick={() => jumpToPage(activeViewState.page + 1)}
                 className="rounded-md p-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
                 title="Próxima Página"
               >
@@ -953,7 +769,7 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
           )}
         </div>
 
-        {/* Zoom, Fit, Rotate */}
+        {/* Zoom, Fit, Rotate (isolado por aba) */}
         {activeDoc && (
           <div className="flex items-center gap-1.5 flex-wrap">
             <button
@@ -1035,54 +851,25 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
           </div>
         )}
 
-        {/* Search & Read-only lock */}
-        <div className="flex items-center gap-2">
-          {activeDoc && activeDoc.category !== 'image' && (
-            <div className="relative flex items-center">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Pesquisar..."
-                className="w-32 sm:w-44 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-8 pr-2 py-1 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-600"
-              />
-              {searchQuery.trim() && (
-                <div className="ml-1.5 flex items-center gap-1 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                  <span>
-                    {searchMatches.length > 0
-                      ? `${activeMatchIdx + 1}/${searchMatches.length}`
-                      : '0'}
-                  </span>
-                  {searchMatches.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => jumpToMatch(1)}
-                      className="rounded-xs border border-slate-300 dark:border-slate-700 px-1 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                      title="Próxima correspondência"
-                    >
-                      ↓
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
+        {/* Fidelidade Visual + Read-only Lock */}
+        <div className="flex items-center gap-3">
+          {activeDoc && (
+            <span className="hidden xl:inline text-[11px] font-mono text-slate-500 dark:text-slate-400">
+              {activeDoc.engineLabel}
+            </span>
           )}
-
           <div
             className="hidden md:flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 pl-2 border-l border-slate-200 dark:border-slate-800 whitespace-nowrap"
-            title="Aplicação estritamente de leitura — edição desactivada"
+            title="Aplicação estritamente de leitura — fidelidade visual 1:1 sem edição"
           >
             <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-            <span>Leitura Protegida</span>
+            <span>Leitura Protegida 1:1</span>
           </div>
         </div>
       </div>
 
-      {/* Área Principal: Painel Lateral Recolhível + Viewport */}
+      {/* Área Principal: Painel Lateral Recolhível + Stream Contínua de Canvas */}
       <div className="relative flex flex-1 overflow-hidden">
-        {/* C. Painel Lateral Recolhível */}
         {sidebarOpen && (
           <aside className="w-64 shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col overflow-hidden z-20">
             <div className="grid grid-cols-4 border-b border-slate-200 dark:border-slate-800 p-1 gap-1 bg-slate-50 dark:bg-slate-950/40">
@@ -1139,9 +926,9 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
             <div className="flex-1 overflow-y-auto p-3 space-y-2">
               {sidebarSection === 'thumbnails' && activeDoc && (
                 <>
-                  {activeDoc.category === 'pdf' && activeDoc.pdfBytes ? (
+                  {activeDoc.pdfBytes ? (
                     Array.from(
-                      { length: Math.min(activeDoc.totalPages, 50) },
+                      { length: Math.min(activeDoc.totalPages, 60) },
                       (_, i) => i + 1
                     ).map((pageNum) => (
                       <PdfThumbnailItem
@@ -1149,43 +936,16 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
                         pdfBytes={activeDoc.pdfBytes!}
                         pageNumber={pageNum}
                         active={activeViewState.page === pageNum}
-                        onSelect={(p) =>
-                          updateActiveViewState((s) => ({ ...s, page: p }))
-                        }
+                        onSelect={jumpToPage}
                       />
-                    ))
-                  ) : activeDoc.category === 'powerpoint' && activeDoc.slides ? (
-                    activeDoc.slides.map((s) => (
-                      <button
-                        key={s.index}
-                        type="button"
-                        onClick={() =>
-                          updateActiveViewState((prev) => ({
-                            ...prev,
-                            page: s.index,
-                          }))
-                        }
-                        className={`w-full text-left rounded-lg border p-2.5 transition-colors cursor-pointer ${
-                          activeViewState.page === s.index
-                            ? 'border-sky-600 bg-sky-600/10 dark:bg-sky-500/15'
-                            : 'border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800/60'
-                        }`}
-                      >
-                        <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
-                          Diapositivo {s.index}
-                        </div>
-                        <div className="mt-1 text-xs font-semibold text-slate-900 dark:text-slate-100 line-clamp-2">
-                          {s.title}
-                        </div>
-                      </button>
                     ))
                   ) : (
                     <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 text-xs text-slate-600 dark:text-slate-400">
                       <p className="font-semibold text-slate-900 dark:text-slate-200">
-                        Vista Contínua ({activeDoc.formatLabel})
+                        Imagem Única ({activeDoc.formatLabel})
                       </p>
                       <p className="mt-1">
-                        Este formato é apresentado em fluxo contínuo de leitura protegida.
+                        Ficheiro gráfico apresentado em resolução original.
                       </p>
                     </div>
                   )}
@@ -1198,9 +958,7 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
                     <button
                       key={idx}
                       type="button"
-                      onClick={() =>
-                        updateActiveViewState((s) => ({ ...s, page: item.page }))
-                      }
+                      onClick={() => jumpToPage(item.page)}
                       style={{ paddingLeft: `${(item.level - 1) * 12 + 8}px` }}
                       className="w-full flex items-center justify-between gap-2 rounded-md py-1.5 pr-2 text-left text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                     >
@@ -1234,7 +992,7 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
                     </div>
                   </div>
                   <div>
-                    <dt className="text-slate-500 dark:text-slate-400">Motor de Leitura</dt>
+                    <dt className="text-slate-500 dark:text-slate-400">Motor de Renderização</dt>
                     <dd className="mt-0.5 font-medium text-slate-800 dark:text-slate-200">
                       {activeDoc.engineLabel}
                     </dd>
@@ -1251,7 +1009,7 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
                     <dt className="text-slate-500 dark:text-slate-400">Permissões</dt>
                     <dd className="mt-1 inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
                       <Lock className="w-3.5 h-3.5" />
-                      Somente Leitura (Edição bloqueada)
+                      Somente Leitura (Fidelidade 1:1)
                     </dd>
                   </div>
                 </dl>
@@ -1266,18 +1024,18 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
                       onClick={() => {
                         const existing = documents.find((d) => d.name === entry.name);
                         if (existing) {
-                          setActiveDocId(existing.id);
+                          switchToTab(existing.id);
                         } else if (entry.isSample) {
                           const sample = createSampleDocuments().find(
                             (d) => d.name === entry.name
                           );
                           if (sample) {
                             setDocuments((prev) => [...prev, sample]);
-                            setActiveDocId(sample.id);
+                            switchToTab(sample.id);
                           }
                         } else {
                           showNotice(
-                            `Para reabrir "${entry.name}", seleccione o ficheiro novamente no dispositivo.`
+                            `Para reabrir "${entry.name}", seleccione o ficheiro no computador.`
                           );
                           fileInputRef.current?.click();
                         }
@@ -1300,14 +1058,15 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
           </aside>
         )}
 
-        {/* D. Área de Leitura Central */}
+        {/* D. Área de Leitura Contínua (Canvas Visual Stream) */}
         <main
           ref={viewportContainerRef}
-          className="relative flex-1 overflow-auto bg-slate-200/70 dark:bg-slate-950 p-4 sm:p-8"
+          onScroll={handleViewportScroll}
+          className="relative flex-1 overflow-auto bg-slate-200/80 dark:bg-slate-950 p-4 sm:p-8"
         >
           {loadingFiles && (
             <div className="mb-4 rounded-lg border border-sky-600/30 bg-sky-600/10 px-4 py-2 text-xs font-medium text-sky-800 dark:text-sky-200">
-              A carregar e descodificar documento localmente...
+              A compor páginas em alta resolução (pipeline PDF 1:1)...
             </div>
           )}
 
@@ -1324,7 +1083,7 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
               <Upload className="w-10 h-10 mb-3 text-sky-300" />
               <p className="text-lg font-bold">Largue os ficheiros para abrir em novos separadores</p>
               <p className="mt-1 text-xs text-sky-200">
-                PDF, DOC, DOCX, TXT, RTF, PPT, PPTX e Imagens · Processamento 100% local
+                PDF, DOC, DOCX, TXT, RTF, PPT, PPTX e Imagens · Renderização visual 1:1 local
               </p>
             </div>
           )}
@@ -1395,18 +1154,18 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
 
               <label className="flex items-center justify-between gap-4 cursor-pointer">
                 <div>
-                  <div className="font-semibold">Mostrar números de linha em TXT / RTF</div>
+                  <div className="font-semibold">Mostrar painel lateral ao iniciar</div>
                   <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Facilita a leitura de logs e textos técnicos
+                    Exibe miniaturas de páginas e índice por defeito
                   </div>
                 </div>
                 <input
                   type="checkbox"
-                  checked={settings.showTextLineNumbers}
+                  checked={settings.sidebarOpenByDefault}
                   onChange={(e) =>
                     setSettings((s) => ({
                       ...s,
-                      showTextLineNumbers: e.target.checked,
+                      sidebarOpenByDefault: e.target.checked,
                     }))
                   }
                   className="h-4 w-4 accent-sky-600"
@@ -1427,8 +1186,8 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
                     <kbd className="font-mono font-semibold">Ctrl+B</kbd>
                   </div>
                   <div className="flex justify-between rounded-md bg-slate-100 dark:bg-slate-800 px-2.5 py-1.5">
-                    <span>Pesquisar texto</span>
-                    <kbd className="font-mono font-semibold">Ctrl+F</kbd>
+                    <span>Página anterior / seguinte</span>
+                    <kbd className="font-mono font-semibold">← / →</kbd>
                   </div>
                   <div className="flex justify-between rounded-md bg-slate-100 dark:bg-slate-800 px-2.5 py-1.5">
                     <span>Ecrã inteiro</span>
