@@ -771,7 +771,7 @@ export const LeitoraWorkspace: React.FC<LeitoraWorkspaceProps> = ({
           </button>
 
           <div className="flex items-center gap-2 shrink-0">
-            <img src="/icon.svg" alt="LEITORA OFFICE" className="w-7 h-7 rounded-md" />
+            <img src="./icon.svg" alt="LEITORA OFFICE" className="w-7 h-7 rounded-md" />
             <span className="font-display text-sm sm:text-base font-bold tracking-tight whitespace-nowrap">
               LEITORA OFFICE
             </span>

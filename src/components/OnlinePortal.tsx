@@ -15,6 +15,8 @@ import {
   ShieldCheck,
   Sun,
 } from 'lucide-react';
+import heroWorkstationImg from '../assets/images/leitora_hero_workstation_1797409726359.jpg';
+import offlineHardwareImg from '../assets/images/leitora_offline_hardware_1797409726962.jpg';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface OnlinePortalProps {
@@ -232,7 +234,7 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
             {!heroImgError ? (
               <div className="w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-900 shadow-lg">
                 <img
-                  src="/src/assets/images/leitora_hero_workstation_1797409726359.jpg"
+                  src={heroWorkstationImg}
                   alt="Estação de trabalho executando o leitor multi-abas LEITORA OFFICE em modo escuro"
                   referrerPolicy="no-referrer"
                   onError={() => setHeroImgError(true)}
@@ -379,7 +381,7 @@ export const OnlinePortal: React.FC<OnlinePortalProps> = ({
               {!hardwareImgError ? (
                 <div className="w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-200 dark:bg-slate-900">
                   <img
-                    src="/src/assets/images/leitora_offline_hardware_1797409726962.jpg"
+                    src={offlineHardwareImg}
                     alt="Portátil Windows e armazenamento externo offline representando operação local segura"
                     referrerPolicy="no-referrer"
                     onError={() => setHardwareImgError(true)}

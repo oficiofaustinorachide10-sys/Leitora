@@ -1,10 +1,7 @@
 import JSZip from 'jszip';
 import mammoth from 'mammoth';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { DocumentCategory, OutlineItem, ParsedDocument, PptSlideData } from '../types/reader';
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+import { pdfjsLib } from './pdfConfig';
 
 export const SUPPORTED_EXTENSIONS = new Set([
   'pdf',

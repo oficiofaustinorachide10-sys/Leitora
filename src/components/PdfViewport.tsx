@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import * as pdfjsLib from 'pdfjs-dist';
 import { ZoomMode } from '../types/reader';
+import { pdfjsLib } from '../utils/pdfConfig';
 
 interface PdfViewportProps {
   pdfBytes: ArrayBuffer;
